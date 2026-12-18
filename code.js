@@ -5,13 +5,15 @@ const DOUBLER = 2;  // To indicate somthing needs to be doubled or halved
 const DEGS_IN_CIRCLE = 360;
 const SECS_IN_HOUR = 3600;
 const HOURS_IN_CLOCK = 12;
-const NUM_CLOCK_MAJOR_HOURS = 3;  // Hours in a quarter circle
+const MINS_IN_CLOCK = 60;
 const SECS_IN_12_HOURS = SECS_IN_HOUR * HOURS_IN_CLOCK;
 const PH_TZ_OFFSET = 8;  // in hours
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // ----------------------------------------
 // APP PARAMETERS
+
+const TMS_PATH = 'https://basemaps.cartocdn.com/rastertiles/dark_all/12/{x}/{y}@2x.png?key=cb1_2ive_2_49fd2dc5752eb5e5a73c9e7c';
 
 const INITIAL_DELAY = 1000;  // in ms
 
@@ -31,18 +33,21 @@ const CANVAS_WIDTH = 1600;
 const CANVAS_HEIGHT = 1200;
 
 const CLOCK_RADIUS = 150;
-const CLOCK_HAND_COLOR = '#ffc';
-const CLOCK_FACE_COLOR = '#555';
 const CLOCK_TICK_COLOR = '#888';
-const CLOCK_MAJOR_TICK_WIDTH = 7;
-const CLOCK_MINOR_TICK_WIDTH = 2;
-const CLOCK_TICK_MIN_RADIUS = 100;
-const CLOCK_TICK_MAX_RADIUS = 140;
-const CLOCK_HOUR_HAND_WIDTH = 10;
-const CLOCK_MINUTE_HAND_WIDTH = 10;
-const CLOCK_HOUR_HAND_RADIUS = 80;
-const CLOCK_MINUTE_HAND_RADIUS = 140;
-const CLOCK_HAND_REVERSE_RADIUS = 30;
+const CLOCK_NUM_MINOR_TICKS_PER_MAJOR = 5;
+const CLOCK_MAJOR_TICK_WIDTH = 2;
+const CLOCK_MINOR_TICK_WIDTH = 1;
+const CLOCK_TICK_GUTTER_WIDTH = 15;
+const CLOCK_MAJOR_TICK_MIN_RADIUS = 110;
+const CLOCK_MINOR_TICK_BORDER_WIDTH = 15;
+const CLOCK_HAND_COLOR = '#ffc';
+const CLOCK_HAND_LARGE_WIDTH = 10;
+const CLOCK_HAND_LITTLE_WIDTH = 5;
+const CLOCK_HAND_MIN_RADIUS = 30;
+const CLOCK_HOUR_HAND_RADIUS = 76;
+const CLOCK_MINUTE_HAND_RADIUS = 131;
+const CLOCK_HAND_NODE_RADIUS = 8;
+const CLOCK_HAND_NODE_STROKE_WIDTH = 5;
 
 const TRACK_WIDTH = 3;
 const RED_TEAM_COLOR = '#f66';
@@ -111,7 +116,7 @@ const renderBaseMap = () => {
     for (let y = TILE_Y0; y <= TILE_Y1; y++) {
       const tile = new Image();
       tile.className = 'tile';
-      tile.src = `https://basemaps.cartocdn.com/rastertiles/dark_all/12/${x}/${y}@2x.png?key=cb1_2ive_2_49fd2dc5752eb5e5a73c9e7c`;
+      tile.src = TMS_PATH.replace('{x}', x).replace('{y}', y);
       tile.style.left = `${(x - TILE_X0) * TILE_SCALED_SIZE + TILE_X_ADJUST}px`;
       tile.style.top  = `${(y - TILE_Y0) * TILE_SCALED_SIZE + TILE_Y_ADJUST}px`;
       div.appendChild(tile);
@@ -124,38 +129,98 @@ const createClock = () => {
   const clockSvg = document.querySelector('#clock');
   clockSvg.setAttribute('viewBox', `${-CLOCK_RADIUS} ${-CLOCK_RADIUS} ${CLOCK_RADIUS * DOUBLER} ${CLOCK_RADIUS * DOUBLER}`);
 
-  // Clock background
-  clockSvg.appendChild(createSvgElem('circle', {
-    r      : CLOCK_RADIUS,
-    fill   : CLOCK_FACE_COLOR,
-    stroke : 'none',
+  // Add major tick mask
+  const majorTickWidth = CLOCK_RADIUS - CLOCK_TICK_GUTTER_WIDTH - CLOCK_MAJOR_TICK_MIN_RADIUS;
+  const majorTickXY = CLOCK_MAJOR_TICK_MIN_RADIUS + majorTickWidth / DOUBLER;
+  const majorTickMask = clockSvg.appendChild(createSvgElem('mask', {
+    id: 'major-tick-mask',
+    'mask-type': 'alpha',
+    fill: 'none',
+    stroke: '#444',
+    'stroke-width': majorTickWidth,
+  }));
+  majorTickMask.appendChild(createSvgElem('circle', {
+    r: majorTickXY,
+  }));
+  majorTickMask.appendChild(createSvgElem('rect', {
+    x: -majorTickXY,
+    y: -majorTickXY,
+    width: majorTickXY * DOUBLER,
+    height: majorTickXY * DOUBLER,
+  }));
+
+  // Add minor tick mask
+  const minorTickXY = CLOCK_RADIUS - CLOCK_TICK_GUTTER_WIDTH - CLOCK_MINOR_TICK_BORDER_WIDTH / DOUBLER;
+  const minorTickMask = clockSvg.appendChild(createSvgElem('mask', {
+    id: 'minor-tick-mask',
+    'mask-type': 'alpha',
+  }));
+  minorTickMask.appendChild(createSvgElem('rect', {
+    x: -minorTickXY,
+    y: -minorTickXY,
+    width: minorTickXY * DOUBLER,
+    height: minorTickXY * DOUBLER,
+    rx: 24,
+    ry: 24,
+    fill: 'none',
+    stroke: '#000',
+    'stroke-width': CLOCK_MINOR_TICK_BORDER_WIDTH,
   }));
 
   // Clock tick marks
-  for (let hour = 0; hour < HOURS_IN_CLOCK; hour++) {
-    clockSvg.appendChild(createSvgElem('path', {
-      d              : `M0,${CLOCK_TICK_MIN_RADIUS}L0,${CLOCK_TICK_MAX_RADIUS}`,
+  const majorTicks = clockSvg.appendChild(createSvgElem('g', {
+    mask: 'url(#major-tick-mask)',
+  }));
+  const minorTicks = clockSvg.appendChild(createSvgElem('g', {
+    mask: 'url(#minor-tick-mask)',
+  }));
+  for (let min = 0; min < MINS_IN_CLOCK; min++) {
+    const isMajor = min % CLOCK_NUM_MINOR_TICKS_PER_MAJOR === 0;
+    const group = isMajor ? majorTicks : minorTicks;
+    group.appendChild(createSvgElem('path', {
+      d              : `M0,0L0,${CLOCK_RADIUS * DOUBLER}`,
       fill           : 'none',
       stroke         : CLOCK_TICK_COLOR,
-      'stroke-width' : hour % NUM_CLOCK_MAJOR_HOURS === 0 ? CLOCK_MAJOR_TICK_WIDTH : CLOCK_MINOR_TICK_WIDTH,
-      transform      : `rotate(${DEGS_IN_CIRCLE * hour / HOURS_IN_CLOCK})`,
+      'stroke-width' : isMajor ? CLOCK_MAJOR_TICK_WIDTH : CLOCK_MINOR_TICK_WIDTH,
+      transform      : `rotate(${DEGS_IN_CIRCLE * min / MINS_IN_CLOCK})`,
     }));
   }
 
   // Clock hour hand
-  const HOUR_HAND_HALF_WIDTH = CLOCK_HOUR_HAND_WIDTH / DOUBLER;
-  HourHand = clockSvg.appendChild(createSvgElem('path', {
-    d      : `M0,${CLOCK_HAND_REVERSE_RADIUS}L${-HOUR_HAND_HALF_WIDTH},0L0,${-CLOCK_HOUR_HAND_RADIUS}L${HOUR_HAND_HALF_WIDTH},0Z`,
-    fill   : CLOCK_HAND_COLOR,
-    stroke : 'none',
+  HourHand = clockSvg.appendChild(createSvgElem('g', {
+    fill: 'none',
+    stroke: CLOCK_HAND_COLOR,
+    'stroke-linecap': 'round',
+  }));
+  HourHand.appendChild(createSvgElem('path', {
+    d: `M0,0v${-CLOCK_HAND_MIN_RADIUS}`,
+    'stroke-width': CLOCK_HAND_LITTLE_WIDTH,
+  }));
+  HourHand.appendChild(createSvgElem('path', {
+    d: `M0,${-CLOCK_HAND_MIN_RADIUS}L0,${-CLOCK_HOUR_HAND_RADIUS}`,
+    'stroke-width': CLOCK_HAND_LARGE_WIDTH,
   }));
 
   // Clock minute hand
-  const MINUTE_HAND_HALF_WIDTH = CLOCK_MINUTE_HAND_WIDTH / DOUBLER;
-  MinuteHand = clockSvg.appendChild(createSvgElem('path', {
-    d      : `M0,${CLOCK_HAND_REVERSE_RADIUS}L${-MINUTE_HAND_HALF_WIDTH},0L0,${-CLOCK_MINUTE_HAND_RADIUS}L${MINUTE_HAND_HALF_WIDTH},0Z`,
-    fill   : CLOCK_HAND_COLOR,
-    stroke : 'none',
+  MinuteHand = clockSvg.appendChild(createSvgElem('g', {
+    fill: 'none',
+    stroke: CLOCK_HAND_COLOR,
+    'stroke-linecap': 'round',
+  }));
+  MinuteHand.appendChild(createSvgElem('path', {
+    d: `M0,0v${-CLOCK_HAND_MIN_RADIUS}`,
+    'stroke-width': CLOCK_HAND_LITTLE_WIDTH,
+  }));
+  MinuteHand.appendChild(createSvgElem('path', {
+    d: `M0,${-CLOCK_HAND_MIN_RADIUS}L0,${-CLOCK_MINUTE_HAND_RADIUS}`,
+    'stroke-width': CLOCK_HAND_LARGE_WIDTH,
+  }));
+
+  // Clock center node
+  clockSvg.appendChild(createSvgElem('circle', {
+    r: CLOCK_HAND_NODE_RADIUS,
+    stroke: CLOCK_HAND_COLOR,
+    'stroke-width': CLOCK_HAND_NODE_STROKE_WIDTH,
   }));
 };
 
@@ -226,7 +291,8 @@ const play = () => {
   if (!DataIsReady || IsPlaying) return;
   if (TimestampIter >= MAX_TIMESTAMP) reset();
   IsPlaying = true;
-  PlayPauseBtn.className = 'pause';
+  PlayPauseBtn.classList.add('pause');
+  PlayPauseBtn.classList.remove('play');
   PlayPauseBtn.setAttribute('title', 'Pause');
   PlayPauseBtn.setAttribute('aria-label', 'Pause');
   requestAnimationFrame(drawFrame);
@@ -234,7 +300,8 @@ const play = () => {
 
 const pause = () => {
   IsPlaying = false;
-  PlayPauseBtn.className = 'play';
+  PlayPauseBtn.classList.add('play');
+  PlayPauseBtn.classList.remove('pause');
   PlayPauseBtn.setAttribute('title', 'Play');
   PlayPauseBtn.setAttribute('aria-label', 'Play');
 };
